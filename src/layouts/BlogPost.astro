@@ -51,7 +51,7 @@ const t = useTranslations(toLocale(Astro.currentLocale));
       data-pagefind-ignore
     >
       <div class="text-sm text-gray-500 dark:text-night-400">
-        {t("post.updatedOn")}
+        {t("post.updatedOn")}{" "}
         <FormattedDate date={updatedAt ?? createdAt} />
       </div>
 
