@@ -1,6 +1,6 @@
 ---
 title: "ใช้ Claude Code ใน Docker Sandbox ด้วย Azure Foundry โดยไม่เก็บ Credential ไว้ใน Sandbox"
-description: "รัน Claude Code ใน Docker Sandbox (sbx) อย่างปลอดภัย โดยใช้ Claude Model ที่ Deploy เองบน Azure Foundry และ Inject Entra ID Token จากเครื่อง Host ผ่าน sbx secret set-custom"
+description: "รัน Claude Code ใน Docker Sandbox (sbx) อย่างปลอดภัย โดยใช้ Claude Model ที่ Deploy เองบน Azure Foundry และ ใช้ Entra ID Token จากเครื่อง Host (ไม่เก็บไว้ใน Sandbox) ผ่าน sbx secret set-custom"
 createdAt: "Dec 29, 2026"
 heroImage: "/blog/claude-code-docker-sandbox-azure-foundry/banner.png"
 tags:
@@ -61,9 +61,56 @@ sbx run --name claude-sandbox claude
 
 ก่อนลงมือ มาดูแนวคิดกันนิดนึงครับ
 
-เราจะเอา **Entra ID Token** จากเครื่อง Host ของเรา แล้ว Inject เข้าไปใน Docker Sandbox ให้ Claude Code ใช้ ทำให้ Claude Code ที่รันอยู่ใน Sandbox จะไม่สามารถเข้าถึง Credential ของเราได้เลย ปลอดภัยสุด ๆ
+เราจะให้ Entra ID Token ถูกสร้างที่เครื่อง Host ของเรา แล้วใส่ Secret Placeholder ให้ Claude Code ใน Docker Sandbox ถือแทน ตอน Claude Code ส่ง Request ออกไปหา Azure Foundry จะมี Proxy ที่รันอยู่ฝั่ง Host คอยสลับ Placeholder เป็น Token จริงให้ ทำให้ Claude Code ที่รันอยู่ใน Sandbox ไม่เคยเห็น Credential ของเราเลย ปลอดภัยสุด ๆ
 
-![แนวคิดการ Inject Entra ID Token จาก Host เข้าไปใน Docker Sandbox](/blog/claude-code-docker-sandbox-azure-foundry/4.png)
+<svg viewBox="0 0 1000 345" role="img" aria-labelledby="inject-title inject-desc" xmlns="http://www.w3.org/2000/svg" style="width:100%;height:auto;font-family:inherit">
+  <title id="inject-title">แนวคิดการสลับ Secret Placeholder เป็น Entra ID Token จริงที่เครื่อง Host</title>
+  <desc id="inject-desc">Claude Code ใน Docker Sandbox ส่ง Request พร้อม Secret Placeholder ออกมา Proxy ที่อยู่บนเครื่อง Host รันคำสั่ง az account get-access-token เพื่อได้ Token จริง แล้วสลับ Placeholder เป็น Token จริงก่อนส่งต่อไปที่ Azure Foundry Token จริงไม่เคยเข้าไปใน Sandbox</desc>
+  <defs>
+    <marker id="inject-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0 0L10 5L0 10z" fill="currentColor"/>
+    </marker>
+  </defs>
+  <g fill="none" stroke-width="2">
+    <g stroke="currentColor" opacity="0.5" stroke-dasharray="6 4">
+      <rect x="10" y="40" width="300" height="140" rx="12"/>
+      <rect x="350" y="40" width="300" height="250" rx="12"/>
+      <rect x="690" y="40" width="300" height="140" rx="12"/>
+    </g>
+    <rect x="40" y="85" width="240" height="64" rx="8" stroke="#16a34a"/>
+    <g stroke="#2563eb">
+      <rect x="380" y="85" width="240" height="64" rx="8"/>
+      <rect x="380" y="195" width="240" height="64" rx="8"/>
+    </g>
+    <rect x="720" y="85" width="240" height="64" rx="8" stroke="#9333ea"/>
+    <g stroke="currentColor" color="#9ca3af" marker-end="url(#inject-arrow)">
+      <path d="M280 117H378"/>
+      <path d="M620 117H718"/>
+      <path d="M500 149V193"/>
+    </g>
+  </g>
+  <g fill="currentColor" font-size="15" text-anchor="middle">
+    <g font-weight="700" font-size="17">
+      <text x="160" y="28">Docker Sandbox</text>
+      <text x="500" y="28">Host (เครื่องเรา)</text>
+      <text x="840" y="28">Azure</text>
+    </g>
+    <text x="160" y="112">Claude Code</text>
+    <text x="500" y="112">sbx proxy</text>
+    <text x="500" y="222">az account get-access-token</text>
+    <text x="840" y="112">Azure Foundry</text>
+    <g font-size="13" opacity="0.7">
+      <text x="160" y="132">ถือแค่ &lt;sbx-cs-xxxxxxxx&gt;</text>
+      <text x="500" y="132">สลับ Placeholder เป็น Token จริง</text>
+      <text x="500" y="242">ได้ Token จริง (cache ไว้ 1h)</text>
+      <text x="840" y="132">ตรวจสอบ Token และ Role</text>
+      <text x="329" y="105">Placeholder</text>
+      <text x="669" y="105">Token จริง</text>
+      <text x="580" y="176" text-anchor="start">รันคำสั่งบน Host</text>
+    </g>
+    <text x="500" y="325" font-size="14" opacity="0.7">Token จริงอยู่ที่ฝั่ง Host เท่านั้น ไม่เคยเข้าไปใน Sandbox</text>
+  </g>
+</svg>
 
 ## ให้สิทธิ์ใช้งาน Azure Foundry
 
@@ -71,7 +118,7 @@ sbx run --name claude-sandbox claude
 
 ผมขอใช้ `Cognitive Services User` ละกัน
 
-![Assign Role Cognitive Services User ให้ User](/blog/claude-code-docker-sandbox-azure-foundry/5.png)
+![Assign Role Cognitive Services User ให้ User](/blog/claude-code-docker-sandbox-azure-foundry/4.png)
 
 ## Login Azure บนเครื่อง Host
 
@@ -134,7 +181,7 @@ sbx run --name claude-sandbox claude -- --resume
 
 ได้แล้วว 🎉
 
-![Claude Code Connect กับ Azure Foundry ได้แล้ว](/blog/claude-code-docker-sandbox-azure-foundry/6.png)
+![Claude Code Connect กับ Azure Foundry ได้แล้ว](/blog/claude-code-docker-sandbox-azure-foundry/5.png)
 
 ## สรุปว่าเราทำอะไรไปบ้าง
 
@@ -148,9 +195,9 @@ sbx run --name claude-sandbox claude -- --resume
 az account get-access-token --resource https://cognitiveservices.azure.com --query accessToken --out tsv
 ```
 
-ซึ่ง Access Token ของเรามีอายุประมาณ 75 นาที ผมเลยให้มันสร้าง Token ใหม่ทุก ๆ 1 ชั่วโมง (`--refresh "1h"`)
+ซึ่ง Access Token ของเรามีอายุประมาณ 75 นาที ผมเลยตั้ง `--refresh "1h"` ให้ Token ที่ได้จากคำสั่งถูก Cache ไว้ 1 ชั่วโมง พอครบแล้วก็จะรันคำสั่งขอ Token ใหม่ให้เอง (ถ้าไม่ตั้ง มันจะรันคำสั่งทุกครั้งที่ต้องใช้)
 
-Token จริงจะถูกสร้างที่เครื่อง Host ของเราทุก 1 ชั่วโมง แล้ว Inject เข้าไปใน Sandbox โดยจับคู่กันผ่าน Secret Placeholder `<sbx-cs-xxxxxxxx>` นั่นเอง
+Token จริงจะถูกสร้างและเก็บไว้ที่เครื่อง Host ของเราเท่านั้น Sandbox ถือแค่ Secret Placeholder `<sbx-cs-xxxxxxxx>` พอ Request วิ่งผ่าน Proxy ที่อยู่ฝั่ง Host มันก็จะสลับ Placeholder เป็น Token จริงให้เฉพาะ Request ที่ไปหา Host ที่เรา Allow ไว้ นั่นเอง
 
 ส่วนเรื่อง Allow Network ก็ไม่มีอะไรมาก แค่ Docker Sandbox Block Network ส่วนใหญ่ไว้เป็น Default อยู่แล้ว เราก็แค่ Allow เฉพาะ Azure Foundry ของเราเท่านั้น
 
